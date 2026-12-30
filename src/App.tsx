@@ -34,6 +34,7 @@ export function App() {
   const commandHandler = useRef<(intent: Intent) => void>(() => {})
   const activityId = useRef(0)
   const recognition = useRef<InstanceType<NonNullable<ReturnType<typeof recognitionConstructor>>> | null>(null)
+  const recognitionTimer = useRef(0)
   const Recognition = recognitionConstructor()
 
   useEffect(() => {
@@ -47,8 +48,11 @@ export function App() {
     synth?.addEventListener('voiceschanged', update)
     return () => {
       controller.abort()
+      window.clearTimeout(recognitionTimer.current)
       request.current?.abort()
-      recognition.current?.abort()
+      const listener = recognition.current
+      recognition.current = null
+      listener?.abort()
       speech.current++
       synth?.cancel()
       synth?.removeEventListener('voiceschanged', update)
@@ -173,12 +177,23 @@ export function App() {
 
   useLayoutEffect(() => { commandHandler.current = dispatch })
 
+  function finishListening() {
+    window.clearTimeout(recognitionTimer.current)
+    recognition.current = null
+    setListening(false)
+  }
+
+  function recognitionFailed(message: string) {
+    setNotice(message)
+    record({ agent: 'Voice Agent', state: 'failed', detail: message })
+  }
+
   function toggleMic() {
     if (!Recognition) return
     if (recognition.current) {
-      recognition.current.abort()
-      recognition.current = null
-      setListening(false)
+      const listener = recognition.current
+      finishListening()
+      listener.abort()
       return
     }
     stopSpeaking()
@@ -192,24 +207,21 @@ export function App() {
     listener.onstart = () => { if (recognition.current === listener) setListening(true) }
     listener.onend = () => {
       if (recognition.current !== listener) return
-      recognition.current = null
-      setListening(false)
+      finishListening()
+      recognitionFailed('No command was heard. Try again or type a command.')
     }
     listener.onerror = event => {
-      if (recognition.current !== listener || event.error === 'aborted') return
-      recognition.current = null
-      setListening(false)
+      if (recognition.current !== listener) return
+      finishListening()
       const message = event.error === 'not-allowed' || event.error === 'service-not-allowed'
         ? 'Microphone or speech recognition access was denied. You can type a command.'
         : event.error === 'no-speech' ? 'No speech was heard. Try again or type a command.'
           : 'Speech recognition is unavailable right now. You can type a command.'
-      setNotice(message)
-      record({ agent: 'Voice Agent', state: 'failed', detail: message })
+      recognitionFailed(message)
     }
     listener.onresult = event => {
       if (recognition.current !== listener) return
-      recognition.current = null
-      setListening(false)
+      finishListening()
       const command = event.results[0]?.[0]?.transcript.trim().slice(0, 300)
       if (!command) return
       setTranscript(command)
@@ -217,12 +229,17 @@ export function App() {
       commandHandler.current(routeCommand(command))
     }
     try {
-      listener.start()
       setListening(true)
+      recognitionTimer.current = window.setTimeout(() => {
+        if (recognition.current !== listener) return
+        finishListening()
+        listener.abort()
+        recognitionFailed('Speech recognition timed out. Try again or type a command.')
+      }, 10_000)
+      listener.start()
     } catch {
-      recognition.current = null
-      setListening(false)
-      setNotice('The microphone could not start. You can type a command.')
+      finishListening()
+      recognitionFailed('The microphone could not start. You can type a command.')
     }
   }
 

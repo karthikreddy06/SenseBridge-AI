@@ -117,3 +117,20 @@ test('mobile layout fits viewport and commands work without speech recognition',
   await page.getByRole('button', { name: 'List objects' }).click()
   await expect(page.getByRole('region', { name: 'Assistant response' })).toContainText('Local detection found:')
 })
+
+test('a stalled speech service releases the microphone and suggests typed input', async ({ page }) => {
+  await page.addInitScript(() => {
+    class StalledRecognition {
+      start() {}
+      abort() { document.documentElement.dataset.recognitionAborted = 'yes' }
+    }
+    Object.defineProperty(window, 'SpeechRecognition', { value: StalledRecognition })
+  })
+  await page.clock.install()
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start listening' }).click()
+  await page.clock.fastForward(10_001)
+  await expect(page.getByRole('button', { name: 'Start listening' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Speech recognition timed out.' })).toBeVisible()
+  await expect(page.locator('html')).toHaveAttribute('data-recognition-aborted', 'yes')
+})
