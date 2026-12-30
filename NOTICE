@@ -1,0 +1,10 @@
+SenseBridge AI
+
+The CPU detector adapts anchor layout and box decoding from OpenCV Zoo's
+NanoDet implementation, distributed under Apache License 2.0.
+https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/object_detection_nanodet
+
+The optional NanoDet weights installed by scripts/download_model.py are
+distributed under the same license by OpenCV Zoo. See LICENSE.
+
+The client uses Lucide icons. See third-party-licenses.txt.
